@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "56425911747",
+    "project_id": "ktg-truth-or-dare",
+    "storage_bucket": "ktg-truth-or-dare.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:56425911747:android:ca53187d01a7a2ce90d976",
+        "android_client_info": {
+          "package_name": "com.ktg.truthordare.ktg_truth_or_dare"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB8SRTVIXuDU_ovqLg_Pg5XRBZ9-Xzqm58"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

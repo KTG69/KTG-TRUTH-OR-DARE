@@ -1,0 +1,14 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+android/.gradle/
+android/local.properties
+*.bak
+*.firebase-bak
+ktg-truth-or-dare-android/
+
+# Local backups - never commit
+*.pre-fix
+*.before-*

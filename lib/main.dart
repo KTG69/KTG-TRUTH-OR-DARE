@@ -1,14 +1,37 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 const bg = Color(0xFF090611);
 const panel = Color(0xFF171025);
 const purple = Color(0xFF9B5CFF);
 const pink = Color(0xFFE04DFF);
 
-void main() => runApp(const KtgApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  String? startupError;
+
+  try {
+    await Firebase.initializeApp();
+
+    if (FirebaseAuth.instance.currentUser == null) {
+      await FirebaseAuth.instance.signInAnonymously();
+    }
+  } catch (e) {
+    debugPrint('Firebase startup error: $e');
+    startupError = 'Firebase setup failed. Please check the app configuration.';
+  }
+
+  runApp(KtgApp(startupError: startupError));
+}
 
 class KtgApp extends StatelessWidget {
-  const KtgApp({super.key});
+  final String? startupError;
+
+  const KtgApp({super.key, this.startupError});
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -18,7 +41,24 @@ class KtgApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: purple, brightness: Brightness.dark),
       textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto'),
     ),
-    home: const HomePage(),
+    home: startupError == null ? const HomePage() : const StartupErrorPage(),
+  );
+}
+
+class StartupErrorPage extends StatelessWidget {
+  const StartupErrorPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text(
+          'Firebase setup failed. Please check the app configuration.',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    ),
   );
 }
 
@@ -34,12 +74,106 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() { nameController.dispose(); roomController.dispose(); super.dispose(); }
 
-  void enterRoom({required bool create}) {
+  Future<void> enterRoom({required bool create}) async {
     final name = nameController.text.trim();
-    if (name.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter your player name first.'))); return; }
-    final code = create ? 'KTG${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}' : roomController.text.trim().toUpperCase();
-    if (code.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a room code.'))); return; }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => GameRoomPage(playerName: name, roomCode: code, isHost: create)));
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter your player name first.')),
+      );
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Authentication is not ready. Restart the app.')),
+      );
+      return;
+    }
+
+    final uid = user.uid;
+    String code = roomController.text.trim().toUpperCase();
+
+    try {
+      if (create) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        final random = Random.secure();
+        bool created = false;
+
+        for (int attempt = 0; attempt < 5 && !created; attempt++) {
+          code = 'KTG${List.generate(5, (_) => chars[random.nextInt(chars.length)]).join()}';
+          final roomRef = FirebaseFirestore.instance.collection('rooms').doc(code);
+          final playerRef = roomRef.collection('players').doc(uid);
+
+          created = await FirebaseFirestore.instance.runTransaction((tx) async {
+            final room = await tx.get(roomRef);
+            if (room.exists) return false;
+
+            tx.set(roomRef, {
+              'hostId': uid,
+              'status': 'waiting',
+              'playerCount': 1,
+              'createdAt': FieldValue.serverTimestamp(),
+            });
+            tx.set(playerRef, {
+              'name': name,
+              'joinedAt': FieldValue.serverTimestamp(),
+              'isHost': true,
+            });
+            return true;
+          });
+        }
+
+        if (!created) throw Exception('Could not create a unique room. Try again.');
+      } else {
+        if (code.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Enter a room code.')),
+          );
+          return;
+        }
+
+        final roomRef = FirebaseFirestore.instance.collection('rooms').doc(code);
+        final playerRef = roomRef.collection('players').doc(uid);
+
+        await FirebaseFirestore.instance.runTransaction((tx) async {
+          final room = await tx.get(roomRef);
+          if (!room.exists) throw Exception('Room not found.');
+
+          final data = room.data()!;
+          if (data['status'] != 'waiting') throw Exception('This room is not accepting players.');
+
+          final player = await tx.get(playerRef);
+          if (!player.exists) {
+            final count = (data['playerCount'] as num?)?.toInt() ?? 0;
+            if (count >= 10) throw Exception('Room is full (10 players).');
+
+            tx.set(playerRef, {
+              'name': name,
+              'joinedAt': FieldValue.serverTimestamp(),
+              'isHost': false,
+            });
+            tx.update(roomRef, {'playerCount': count + 1});
+          }
+        });
+      }
+
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => GameRoomPage(
+          playerName: name,
+          roomCode: code,
+          isHost: create,
+          playerId: uid,
+        ),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      final message = e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
   }
 
   @override
@@ -76,7 +210,8 @@ class _HomePageState extends State<HomePage> {
 class GameRoomPage extends StatefulWidget {
   final String playerName, roomCode;
   final bool isHost;
-  const GameRoomPage({super.key, required this.playerName, required this.roomCode, required this.isHost});
+  final String playerId;
+  const GameRoomPage({super.key, required this.playerName, required this.roomCode, required this.isHost, required this.playerId});
   @override
   State<GameRoomPage> createState() => _GameRoomPageState();
 }
@@ -99,9 +234,48 @@ class _GameRoomPageState extends State<GameRoomPage> {
     body: ListView(padding: const EdgeInsets.all(20), children: [
       Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: purple.withOpacity(.45))), child: Column(children: [const Text('ROOM CODE', style: TextStyle(color: Colors.white54, letterSpacing: 2, fontSize: 11)), const SizedBox(height: 8), SelectableText(widget.roomCode, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 4, color: Color(0xFFD6B9FF))), const SizedBox(height: 6), Text(widget.isHost ? 'You are the host' : 'You joined as a player', style: const TextStyle(color: Colors.white54))]),),
       const SizedBox(height: 20),
-      Row(children: [const Text('PLAYERS', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.5)), const Spacer(), Text('${players.length + 1}/10', style: const TextStyle(color: purple, fontWeight: FontWeight.bold))]),
-      const SizedBox(height: 10),
-      _playerTile(widget.playerName, 'You', Icons.person, true),
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('rooms')
+            .doc(widget.roomCode)
+            .collection('players')
+            .orderBy('joinedAt')
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Text('Could not load players.', style: TextStyle(color: Colors.white54));
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final docs = snapshot.data!.docs;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                const Text('PLAYERS', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+                const Spacer(),
+                Text('${docs.length}/10', style: const TextStyle(color: purple, fontWeight: FontWeight.bold)),
+              ]),
+              const SizedBox(height: 10),
+              ...docs.map((doc) {
+                final data = doc.data();
+                final isSelf = doc.id == widget.playerId;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _playerTile(
+                    (data['name'] as String?) ?? 'Player',
+                    isSelf ? 'You' : ((data['isHost'] == true) ? 'Host' : 'Player'),
+                    Icons.person,
+                    isSelf,
+                  ),
+                );
+              }),
+            ],
+          );
+        },
+      ),
       const SizedBox(height: 20),
       Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(18)), child: Column(children: [const Icon(Icons.graphic_eq, color: purple, size: 34), const SizedBox(height: 8), const Text('VOICE PARTY', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2)), const SizedBox(height: 5), const Text('Live voice will connect when LiveKit is configured.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)), const SizedBox(height: 14), OutlinedButton.icon(onPressed: () => setState(() => muted = !muted), icon: Icon(muted ? Icons.mic_off : Icons.mic), label: Text(muted ? 'UNMUTE' : 'MUTE'), style: OutlinedButton.styleFrom(foregroundColor: purple, side: const BorderSide(color: purple))) ])),
       const SizedBox(height: 24),

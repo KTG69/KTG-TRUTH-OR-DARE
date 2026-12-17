@@ -24,6 +24,41 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.ktg.truthordare .
 
+      - name: Configure Firebase Android
+        run: |
+          cp firebase/google-services.json android/app/google-services.json
+          python3 - <<'PYTHON'
+          from pathlib import Path
+
+          settings = next(
+              p for p in [Path("android/settings.gradle.kts"), Path("android/settings.gradle")]
+              if p.exists()
+          )
+          app = next(
+              p for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+              if p.exists()
+          )
+
+          def insert_plugin(path, plugin_line):
+              content = path.read_text()
+              if "com.google.gms.google-services" in content:
+                  return
+              opening = "plugins {"
+              if opening not in content:
+                  raise SystemExit(f"Could not find plugins block in {path}")
+              content = content.replace(opening, opening + "\n    " + plugin_line, 1)
+              path.write_text(content)
+
+          if settings.suffix == ".kts":
+              insert_plugin(settings, 'id("com.google.gms.google-services") version "4.4.2" apply false')
+              insert_plugin(app, 'id("com.google.gms.google-services")')
+          else:
+              insert_plugin(settings, "id 'com.google.gms.google-services' version '4.4.2' apply false")
+              insert_plugin(app, "id 'com.google.gms.google-services'")
+
+          print("Firebase Gradle plugins configured.")
+          PYTHON
+
       - name: Resolve packages
         run: flutter pub get
 
