@@ -12,3 +12,10 @@ ktg-truth-or-dare-android/
 # Local backups - never commit
 *.pre-fix
 *.before-*
+/server/node_modules/
+/app-release.apk
+**/.env
+/server/firebase-service-account.json
+
+/server/server.log
+/server/server.pid
