@@ -204,7 +204,25 @@ class _HomePageState extends State<HomePage> {
 
   Widget _field(TextEditingController c, String hint, IconData icon, {bool caps = false}) => TextField(controller: c, textCapitalization: caps ? TextCapitalization.characters : TextCapitalization.words, style: const TextStyle(color: Colors.white), decoration: InputDecoration(prefixIcon: Icon(icon, color: purple), hintText: hint, filled: true, fillColor: panel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: purple))));
 
-  Widget _button(String label, IconData icon, VoidCallback onTap, {bool outlined = false}) => SizedBox(width: double.infinity, height: 54, child: ElevatedButton.icon(onPressed: onTap, icon: Icon(icon), label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)), style: ElevatedButton.styleFrom(backgroundColor: outlined ? panel : purple, foregroundColor: Colors.white, side: outlined ? const BorderSide(color: purple) : BorderSide.none, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))));
+  Widget _button(String label, IconData icon, VoidCallback onTap, {bool outlined = false}) =>
+      SizedBox(
+        width: double.infinity,
+        height: 54,
+        child: ElevatedButton.icon(
+          onPressed: () {
+            debugPrint('KTG BUTTON PRESSED: $label');
+            onTap();
+          },
+          icon: Icon(icon),
+          label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: outlined ? panel : purple,
+            foregroundColor: Colors.white,
+            side: outlined ? const BorderSide(color: purple) : BorderSide.none,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+        ),
+      );
 }
 
 class GameRoomPage extends StatefulWidget {
