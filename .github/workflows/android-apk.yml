@@ -59,6 +59,30 @@ jobs:
           print("Firebase Gradle plugins configured.")
           PYTHON
 
+      - name: Add Android microphone permission
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          permission = '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
+
+          if "android.permission.RECORD_AUDIO" not in content:
+              content, count = re.subn(
+                  r'(<manifest\b[^>]*>)',
+                  r'\1\n    ' + permission,
+                  content,
+                  count=1
+              )
+              if count != 1:
+                  raise SystemExit("Could not insert microphone permission.")
+              manifest.write_text(content)
+
+          print("Android microphone permission configured.")
+          PYTHON
+
       - name: Resolve packages
         run: flutter pub get
 
